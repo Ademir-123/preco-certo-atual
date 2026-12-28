@@ -237,6 +237,19 @@
       console.error("Falha ao iniciar o cadastro:", error);
     }
 
+    if (supabaseClient) {
+      try {
+        if (sessionStorage.getItem("pc_terms_pending") === "1") {
+          supabaseClient.auth.getSession().then(async result => {
+            if (result.data && result.data.session) {
+              const saved = await supabaseClient.auth.updateUser({data:{terms_accepted_at:new Date().toISOString(),terms_version:"2026-12-27",privacy_policy_version:"2026-12-27"}});
+              if (!saved.error) sessionStorage.removeItem("pc_terms_pending");
+            }
+          }).catch(error => console.warn("Não foi possível registrar o aceite dos termos:", error));
+        }
+      } catch (_) {}
+    }
+
     function openAuth(mode) {
       authMode = mode || "signup";
       updateAuthMode();
@@ -270,10 +283,17 @@
     });
     document.getElementById("google-auth").addEventListener("click", async () => {
       if (!supabaseClient) return showAuthMessage("O cadastro está temporariamente indisponível. Tente novamente mais tarde.", true);
+      if (authMode === "signup" && !document.getElementById("terms-accepted").checked) {
+        return showAuthMessage("Aceite os Termos de Uso e a Política de Privacidade para criar sua conta.", true);
+      }
+      if (authMode === "signup") {
+        try { sessionStorage.setItem("pc_terms_pending", "1"); } catch (_) {}
+      }
       try {
-        const result = await supabaseClient.auth.signInWithOAuth({provider:"google"});
+        const result = await supabaseClient.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.href.split("#")[0]}});
         if (result.error) throw result.error;
       } catch (error) {
+        try { sessionStorage.removeItem("pc_terms_pending"); } catch (_) {}
         showAuthMessage(error.message || "Não foi possível conectar ao Google.", true);
       }
     });
