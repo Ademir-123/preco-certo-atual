@@ -131,6 +131,8 @@
         <p class="hero-copy">Encontre ofertas, compare preços e organize sua lista de compras em um só lugar. O Preço Certo aproxima consumidores e supermercados da nossa região.</p>
         <div class="hero-actions">
           <button class="btn btn-primary" type="button" data-open-auth="signup">Criar minha conta grátis <span aria-hidden="true">→</span></button>
+          <a class="btn btn-outline" id="app-cta" href="#" target="_blank" rel="noopener" style="display:none">Abrir aplicativo</a>
+          <a class="btn btn-outline" id="playstore-cta" href="#" target="_blank" rel="noopener" style="display:none">Baixar na Play Store</a>
           <a class="btn btn-outline" href="#como-funciona">Conhecer o Preço Certo</a>
         </div>
         <p class="small-note">Estamos preparando o lançamento. A disponibilidade de ofertas depende dos mercados participantes.</p>
@@ -294,7 +296,7 @@
       submit.textContent = "Aguarde...";
       try {
         const result = authMode === "signup"
-          ? await supabaseClient.auth.signUp({email, password})
+          ? await supabaseClient.auth.signUp({email, password, options:{data:{terms_accepted_at:new Date().toISOString(),terms_version:"2026-12-27",privacy_policy_version:"2026-12-27"}}})
           : await supabaseClient.auth.signInWithPassword({email, password});
         if (result.error) throw result.error;
         if (authMode === "signup" && !result.data.session) {
@@ -338,6 +340,10 @@
       }
       if (PC_CONFIG.instagramUrl) items.push('<a class="btn btn-outline" href="' + PC_CONFIG.instagramUrl + '" target="_blank" rel="noopener">Instagram</a>');
       links.innerHTML = items.join("");
+      const appCta = document.getElementById("app-cta");
+      const storeCta = document.getElementById("playstore-cta");
+      if (appCta && PC_CONFIG.appUrl) { appCta.href = PC_CONFIG.appUrl; appCta.style.display = "inline-flex"; }
+      if (storeCta && PC_CONFIG.playStoreUrl) { storeCta.href = PC_CONFIG.playStoreUrl; storeCta.style.display = "inline-flex"; }
       placeholder.style.display = items.length ? "none" : "block";
     }
     document.getElementById("year").textContent = new Date().getFullYear();
