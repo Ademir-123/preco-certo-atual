@@ -18,4 +18,4 @@ O app guarda URL e metadados de origem/licença. Resultados SerpApi não são pr
 
 ## Privacidade
 
-A leitura pública de `markets` é limitada a colunas não sensíveis. Telefone e responsável são devolvidos pela RPC `get_my_market_private_profile` apenas para usuários autenticados vinculados ao mercado como `owner` ou `manager`.
+A leitura pública de `markets` é limitada a colunas não sensíveis. Telefone e responsável ficam em `market_private_profiles`, tabela com RLS por mercado: somente usuários autenticados vinculados ao mercado como `owner` ou `manager` podem ler os próprios dados. Um trigger sincroniza os dados legados de `markets` para a tabela privada.
