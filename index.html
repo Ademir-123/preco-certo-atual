@@ -555,7 +555,7 @@ async function loadAdminProfile(){
   var marketResult=await supabaseClient.from("markets").select("id,n,la,lo,address,photo_url,description,created_at,updated_at").eq("id",membership.data.market_id).maybeSingle();
   if(marketResult.error)throw marketResult.error;
   if(!marketResult.data){S.adminMarket=null;S.adminProducts=[];S.adminPromotions=[];S.adminAccess=false;S.adminError="O mercado vinculado a esta conta não foi encontrado.";return false}
-  var privateProfileResult=await supabaseClient.rpc("get_my_market_private_profile",{p_market_id:String(membership.data.market_id)});if(privateProfileResult.error)throw privateProfileResult.error;var privateProfile=privateProfileResult.data||{};S.adminMarket=Object.assign({},marketResult.data,{owner_name:privateProfile.owner_name||"",phone:privateProfile.phone||""});
+  var privateProfileResult=await supabaseClient.from("market_private_profiles").select("owner_name,phone").eq("market_id",String(membership.data.market_id)).maybeSingle();if(privateProfileResult.error)throw privateProfileResult.error;var privateProfile=privateProfileResult.data||{};S.adminMarket=Object.assign({},marketResult.data,{owner_name:privateProfile.owner_name||"",phone:privateProfile.phone||""});
   var productResult=await supabaseClient.from("offers").select("*").eq("m",String(S.adminMarket.id)).order("n");
   if(productResult.error)throw productResult.error;
   S.adminProducts=(productResult.data||[]).map(function(o){return{id:String(o.id),n:o.n||"Produto",s:o.s||"",m:String(o.m),p:Number(o.p||0),o:Number(o.o||0),v:o.v||"",c:o.c||"alimentos",img:o.img||"",img_source_url:o.img_source_url||null,img_license:o.img_license||null,img_license_url:o.img_license_url||null,img_author:o.img_author||null,img_provider:o.img_provider||null}});
