@@ -362,7 +362,20 @@ var S={markets:seed.markets,offers:seed.offers.map(function(o,i){return{id:"s"+i
 try{var sv=JSON.parse(localStorage.getItem(K)||"null");if(sv){["markets","offers","list","favs"].forEach(function(k){if(sv[k])S[k]=sv[k]})}}catch(e){}
 function save(){try{localStorage.setItem(K,JSON.stringify({markets:S.markets,offers:S.offers,list:S.list,favs:S.favs}))}catch(e){}}
 // Quando configurado, o Supabase é a fonte principal. Se o banco ainda estiver vazio, preserva o catálogo de demonstração/cache local.
-async function loadRemoteData(){if(!initSupabase())return;try{var results=await Promise.all([supabaseClient.from("markets").select("id,n,la,lo,address,phone,photo_url,owner_name,description,created_at,updated_at"),supabaseClient.from("offers").select("*")]);if(results[0].error)throw results[0].error;if(results[1].error)throw results[1].error;var markets=results[0].data||[],offers=results[1].data||[];if(markets.length||offers.length){if(markets.length)S.markets=markets.map(function(m){return{id:String(m.id),n:m.n||m.name||m.nome||m.market_name||"Mercado",la:m.la??m.latitude??null,lo:m.lo??m.longitude??null,address:m.address||m.endereco||"",phone:m.phone||m.telefone||"",description:m.description||m.descricao||"",owner_name:m.owner_name||m.responsavel||"",photo_url:m.photo_url||m.image_url||"",city:m.city||m.cidade||""}});S.offers=offers.map(function(o){return{id:String(o.id),n:o.n||o.name||o.nome||o.product_name||"Produto",s:o.s||o.size||o.peso||o.volume||"",m:String(o.m??o.market_id??o.market??""),p:Number(o.p??o.price??o.preco??0),o:Number(o.o??o.old_price??o.preco_anterior??0),v:o.v||o.valid_until||o.validade||"",c:o.c||o.category||o.categoria||"alimentos",img:o.img||o.image_url||o.image||o.imagem_url||""}});remoteReady=true;}
+async function loadRemoteData(){
+ if(!initSupabase())return;
+ try{
+  var requests=await Promise.all([
+   supabaseClient.from("markets").select("id,n,la,lo,address,photo_url,description,created_at,updated_at").then(function(result){return{result:result,error:result.error||null}}).catch(function(error){return{result:null,error:error}}),
+   supabaseClient.from("offers").select("*").then(function(result){return{result:result,error:result.error||null}}).catch(function(error){return{result:null,error:error}})
+  ]);
+  var marketRequest=requests[0],offerRequest=requests[1];
+  if(offerRequest.error||!offerRequest.result){console.error("Falha ao carregar ofertas do Supabase:",offerRequest.error||"Resposta vazia");S.offers=[];S.promotions=[];remoteReady=false;R();toast("Não foi possível atualizar os preços agora. Tente novamente em instantes.");return}
+  var offers=offerRequest.result.data||[];
+  S.offers=offers.map(function(o){return{id:String(o.id),n:o.n||o.name||o.nome||o.product_name||"Produto",s:o.s||o.size||o.peso||o.volume||"",m:String(o.m??o.market_id??o.market??""),p:Number(o.p??o.price??o.preco??0),o:Number(o.o??o.old_price??o.preco_anterior??0),v:o.v||o.valid_until||o.validade||"",c:o.c||o.category||o.categoria||"alimentos",img:o.img||o.image_url||o.image||o.imagem_url||"",img_source_url:o.img_source_url||null,img_license:o.img_license||null,img_license_url:o.img_license_url||null,img_author:o.img_author||null,img_provider:o.img_provider||null}}).filter(function(o){return Number.isFinite(o.p)&&o.p>0&&o.m&&o.n&&o.n!=="Produto"});
+  if(!marketRequest.error&&marketRequest.result){S.markets=(marketRequest.result.data||[]).map(function(m){return{id:String(m.id),n:m.n||m.name||m.nome||m.market_name||"Mercado",la:m.la??m.latitude??null,lo:m.lo??m.longitude??null,address:m.address||m.endereco||"",description:m.description||m.descricao||"",photo_url:m.photo_url||m.image_url||"",phone:"",owner_name:"",city:m.city||m.cidade||""}})}
+  else{console.warn("Falha ao carregar diretório de mercados; mantendo dados locais.",marketRequest.error)}
+  remoteReady=true;
  // Promoções com nome próprio são lidas das tabelas promotions e promotion_items. Se ainda não existirem, agrupamos ofertas com desconto para preservar compatibilidade.
  try{var pr=await supabaseClient.from("promotions").select("*");if(!pr.error&&(pr.data||[]).length){var pi=await supabaseClient.from("promotion_items").select("*");if(pi.error)throw pi.error;var items=pi.data||[];S.promotions=pr.data.map(function(x){return{id:String(x.id),title:x.title||x.name||x.n||"Promoção",marketId:String(x.market_id??x.market??""),validFrom:x.valid_from||x.starts_at||TODAY,validUntil:x.valid_until||x.ends_at||"",description:x.description||x.descricao||"",imageUrl:x.image_url||x.image||"",offerIds:items.filter(function(it){return String(it.promotion_id)===String(x.id)}).sort(function(a,b){return Number(a.position||0)-Number(b.position||0)}).map(function(it){return String(it.offer_id)})}})}else{S.promotions=buildPromotionsFromOffers()}}catch(promoErr){console.warn("As tabelas de promoções ainda não estão disponíveis; mostrando ofertas agrupadas por mercado.",promoErr);S.promotions=buildPromotionsFromOffers()}
  try{localStorage.setItem(K,JSON.stringify({markets:S.markets,offers:S.offers,list:S.list,favs:S.favs}))}catch(e){}R()}catch(err){console.error("Falha ao carregar dados do Supabase:",err);}}
@@ -531,13 +544,13 @@ async function loadAdminProfile(){
    }
    S.adminError="O cadastro foi marcado como aprovado, mas ainda não encontramos o vínculo com o mercado. É necessária uma verificação administrativa.";return false;
   }
-  var marketResult=await supabaseClient.from("markets").select("id,n,la,lo,address,phone,photo_url,owner_name,description,created_at,updated_at").eq("id",membership.data.market_id).maybeSingle();
+  var marketResult=await supabaseClient.from("markets").select("id,n,la,lo,address,photo_url,description,created_at,updated_at").eq("id",membership.data.market_id).maybeSingle();
   if(marketResult.error)throw marketResult.error;
   if(!marketResult.data){S.adminMarket=null;S.adminProducts=[];S.adminPromotions=[];S.adminAccess=false;S.adminError="O mercado vinculado a esta conta não foi encontrado.";return false}
-  S.adminMarket=marketResult.data;
+  var privateProfileResult=await supabaseClient.rpc("get_my_market_private_profile",{p_market_id:String(membership.data.market_id)});if(privateProfileResult.error)throw privateProfileResult.error;var privateProfile=privateProfileResult.data||{};S.adminMarket=Object.assign({},marketResult.data,{owner_name:privateProfile.owner_name||"",phone:privateProfile.phone||""});
   var productResult=await supabaseClient.from("offers").select("*").eq("m",String(S.adminMarket.id)).order("n");
   if(productResult.error)throw productResult.error;
-  S.adminProducts=(productResult.data||[]).map(function(o){return{id:String(o.id),n:o.n||"Produto",s:o.s||"",m:String(o.m),p:Number(o.p||0),o:Number(o.o||0),v:o.v||"",c:o.c||"alimentos",img:o.img||""}});
+  S.adminProducts=(productResult.data||[]).map(function(o){return{id:String(o.id),n:o.n||"Produto",s:o.s||"",m:String(o.m),p:Number(o.p||0),o:Number(o.o||0),v:o.v||"",c:o.c||"alimentos",img:o.img||"",img_source_url:o.img_source_url||null,img_license:o.img_license||null,img_license_url:o.img_license_url||null,img_author:o.img_author||null,img_provider:o.img_provider||null}});
   var promoResult=await supabaseClient.from("promotions").select("*").eq("market_id",String(S.adminMarket.id)).order("created_at",{ascending:false});
   if(promoResult.error)throw promoResult.error;
   var rawPromos=promoResult.data||[], promoItems=[];
@@ -645,7 +658,7 @@ async function savePriceImportRows(button){
 function vAdminMarket(){
  var m=S.adminMarket||{}, products=S.adminProducts||[], promos=S.adminPromotions||[];
  var photo=m.photo_url||"", marketName=escapeHTML(m.n||"Meu Mercado"), address=escapeHTML(m.address||"Endereço não informado"), phone=escapeHTML(m.phone||"Telefone não informado");
- var productRows=products.length?products.map(function(p){return'<div class="admin-item"><div class="admin-item-photo">'+(p.img?'<img src="'+escapeHTML(p.img)+'" alt="" style="width:100%;height:100%;object-fit:cover">':"")+'</div><div class="admin-item-main"><div class="admin-item-title">'+escapeHTML(p.n)+'</div><div class="admin-item-meta">'+escapeHTML(p.s||"Sem unidade")+' · '+escapeHTML(p.c||"alimentos")+'<br><b style="color:var(--g)">'+f(p.p)+'</b>'+(p.o>p.p?' <s>'+f(p.o)+'</s>':"")+(p.v?' · validade '+fd(p.v):"")+'</div></div><button class="admin-delete" type="button" data-a="deleteProduct" data-i="'+escapeHTML(p.id)+'">Excluir</button></div>'}).join(""):'<div class="empty">Nenhum produto cadastrado neste mercado.</div>';
+ var productRows=products.length?products.map(function(p){return'<div class="admin-item"><div class="admin-item-photo">'+(p.img?'<img src="'+escapeHTML(p.img)+'" alt="" style="width:100%;height:100%;object-fit:cover">':"")+'</div><div class="admin-item-main"><div class="admin-item-title">'+escapeHTML(p.n)+'</div><div class="admin-item-meta">'+escapeHTML(p.s||"Sem unidade")+' · '+escapeHTML(p.c||"alimentos")+'<br><b style="color:var(--g)">'+f(p.p)+'</b>'+(p.o>p.p?' <s>'+f(p.o)+'</s>':"")+(p.v?' · validade '+fd(p.v):"")+'</div></div><div class="admin-item-actions"><button class="btn s" type="button" data-a="pcEditProduct" data-i="'+escapeHTML(p.id)+'">Editar</button><button class="admin-delete" type="button" data-a="deleteProduct" data-i="'+escapeHTML(p.id)+'">Excluir</button></div></div>'}).join(""):'<div class="empty">Nenhum produto cadastrado neste mercado.</div>';
  var productPicks=products.length?products.map(function(p){return'<label class="admin-pick"><input type="checkbox" name="promotionOfferIds" value="'+escapeHTML(p.id)+'"><span>'+escapeHTML(p.n)+' — '+f(p.p)+'</span></label>'}).join(""):'<div class="sub" style="padding:8px 0">Cadastre produtos antes de criar uma promoção com itens.</div>';
  var promoRows=promos.length?promos.map(function(p){var cnt=(p.offerIds||[]).length;return'<div class="admin-item"><div class="admin-item-photo">'+(p.image_url?'<img src="'+escapeHTML(p.image_url)+'" alt="" style="width:100%;height:100%;object-fit:cover">':'')+'</div><div class="admin-item-main"><div class="admin-item-title">'+escapeHTML(p.title)+'</div><div class="admin-item-meta">'+escapeHTML(p.description||"Promoção do mercado")+'<br>'+fd(p.valid_from)+' até '+fd(p.valid_until)+' · '+cnt+' produto(s)</div></div><button class="admin-delete" type="button" data-a="deletePromotion" data-i="'+escapeHTML(p.id)+'">Excluir</button></div>'}).join(""):'<div class="empty">Nenhuma promoção cadastrada pelo mercado.</div>';
  return '<div class="sec"><h2>Perfil do seu mercado</h2><button class="link" data-a="adminRefresh">Atualizar</button></div>'+
@@ -874,5 +887,6 @@ R();
 loadRemoteData();
 if(!S.loc&&S.view!=="login")setTimeout(locSheet,600);
 </script>
+<script src="./product-editor.js"></script>
 </body>
 </html>
